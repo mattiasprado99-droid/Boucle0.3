@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Escáner + Excel</title>
+
+<!-- Librería XLSX -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<!-- Librería Quagga -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/quagga/0.12.1/quagga.min.js"></script>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #121212;
+    color: #fff;
+    text-align: center;
+    padding: 10px;
+}
+
+h1 {
+    font-size: 20px;
+}
+
+button {
+    padding: 10px;
+    margin: 5px;
+    border: none;
+    background: #4CAF50;
+    color: white;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #45a049;
+}
+
+#scanner {
+    width: 100%;
+    max-width: 400px;
+    margin: auto;
+}
+
+video {
+    width: 100%;
+    border-radius: 10px;
+}
+
+table {
+    width: 100%;
+    margin-top: 15px;
+    border-collapse: collapse;
+}
+
+th, td {
+    border: 1px solid #444;
+    padding: 5px;
+}
+
+th {
+    background: #333;
+}
+
+input {
+    padding: 5px;
+    margin: 5px;
+    border-radius: 5px;
+    border: none;
+}
+</style>
+</head>
+<body>
+
+<h1>Escáner de Productos + Excel</h1>
+
+<input type="file" id="fileInput" accept=".xlsx, .xls">
+<br>
+<button onclick="iniciarScanner()">Iniciar escáner</button>
+<button onclick="detenerScanner()">Detener escáner</button>
+
+<div id="scanner"></div>
+
+<h2>Productos escaneados</h2>
+
+<table id="tabla">
+    <thead>
+        <tr>
+            <th>Código</th>
+            <th>Producto</th>
+            <th>Precio</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+
+<br>
+<button onclick="exportarExcel()">Exportar a Excel</button>
+<script>
+let productosExcel = {};
+let escaneados = [];
+
+document.getElementById("fileInput").addEventListener("change", leerExcel);
+
+function leerExcel(e) {
+    const archivo = e.target.files[0];
+    const lector = new FileReader();
+
+    lector.onload = function(e) {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, {type: 'array'});
+        const hoja = workbook.Sheets[workbook.SheetNames[0]];
+        const json = XLSX.utils.sheet_to_json(hoja);
+
+        json.forEach(row => {
+            productosExcel[row.codigo] = row;
+        });
+
+        alert("Excel cargado correctamente");
+    };
+
+    lector.readAsArrayBuffer(archivo);
+}
+
+function iniciarScanner() {
+    Quagga.init({
+        inputStream: {
+            type: "LiveStream",
+            target: document.querySelector('#scanner'),
+            constraints: {
+                facingMode: "environment"
+            },
+        },
+        decoder: {
+            readers: ["ean_reader", "code_128_reader"]
+        },
+    }, function(err) {
+        if (err) {
+            console.error(err);
+            return;
+        }
+        Quagga.start();
+    });
+
+    Quagga.onDetected(function(data) {
+        const codigo = data.codeResult.code;
+        agregarProducto(codigo);
+    });
+}
+
+function detenerScanner() {
+    Quagga.stop();
+}
+
+function agregarProducto(codigo) {
+    if (escaneados.includes(codigo)) return;
+
+    const producto = productosExcel[codigo] || {
+        codigo: codigo,
+        producto: "No encontrado",
+        precio: "-"
+    };
+
+    escaneados.push(codigo);
+
+    const tabla = document.querySelector("#tabla tbody");
+    const fila = document.createElement("tr");
+
+    fila.innerHTML = `
+        <td>${producto.codigo}</td>
+        <td>${producto.producto}</td>
+        <td>${producto.precio}</td>
+    `;
+
+    tabla.appendChild(fila);
+}
+
+function exportarExcel() {
+    const datos = escaneados.map(codigo => {
+        return productosExcel[codigo] || {
+            codigo: codigo,
+            producto: "No encontrado",
+            precio: "-"
+        };
+    });
+
+    const hoja = XLSX.utils.json_to_sheet(datos);
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, "Productos");
+
+    XLSX.writeFile(libro, "productos_escaneados.xlsx");
+}
+</script>
+
+</body>
+</html>
